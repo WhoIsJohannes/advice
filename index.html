@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advice (ReAct)</title>
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --surface: #16213e;
+    --surface2: #0f3460;
+    --accent: #e94560;
+    --text: #eee;
+    --text-dim: #8892a4;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    padding: 16px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--surface2);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 1.1rem; white-space: nowrap; }
+  .api-key-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .api-key-group label { font-size: 0.85rem; color: var(--text-dim); white-space: nowrap; }
+  #apiKey {
+    background: var(--bg);
+    border: 1px solid var(--surface2);
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: var(--radius);
+    width: 260px;
+    font-size: 0.85rem;
+  }
+  #modelSelect {
+    background: var(--bg);
+    border: 1px solid var(--surface2);
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: var(--radius);
+    font-size: 0.85rem;
+  }
+  #chat {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .msg {
+    max-width: 75%;
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+  }
+  .msg.user {
+    align-self: flex-end;
+    background: var(--surface2);
+  }
+  .msg.assistant {
+    align-self: flex-start;
+    background: var(--surface);
+    border: 1px solid var(--surface2);
+  }
+  .msg.clarification {
+    align-self: flex-start;
+    background: var(--surface);
+    border-left: 3px solid var(--accent);
+  }
+  .msg.advice {
+    align-self: flex-start;
+    background: linear-gradient(135deg, var(--surface), var(--surface2));
+    border: 1px solid var(--accent);
+  }
+  .msg .label {
+    font-size: 0.75rem;
+    color: var(--accent);
+    margin-bottom: 4px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .msg .thinking {
+    font-size: 0.8rem;
+    color: var(--text-dim);
+    font-style: italic;
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--surface2);
+  }
+  .typing {
+    align-self: flex-start;
+    color: var(--text-dim);
+    font-style: italic;
+    padding: 8px 0;
+  }
+  #inputArea {
+    padding: 16px 20px;
+    background: var(--surface);
+    border-top: 1px solid var(--surface2);
+    display: flex;
+    gap: 10px;
+  }
+  #userInput {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--surface2);
+    color: var(--text);
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    font-size: 1rem;
+    font-family: inherit;
+    resize: none;
+    min-height: 48px;
+    max-height: 150px;
+  }
+  #userInput:focus, #apiKey:focus { outline: none; border-color: var(--accent); }
+  button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 12px 24px;
+    border-radius: var(--radius);
+    font-size: 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  button:hover { opacity: 0.9; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #newChat {
+    background: transparent;
+    border: 1px solid var(--surface2);
+    padding: 6px 14px;
+    font-size: 0.85rem;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Advice (ReAct)</h1>
+  <button id="newChat">New chat</button>
+  <div class="api-key-group">
+    <label>Model:</label>
+    <select id="modelSelect">
+      <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
+      <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+      <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
+    </select>
+    <label>API Key:</label>
+    <input type="password" id="apiKey" placeholder="Paste your Gemini API key">
+  </div>
+</header>
+
+<div id="chat">
+  <div class="msg assistant">Describe a situation you'd like advice on. I'll ask clarifying questions before jumping to conclusions.</div>
+</div>
+
+<div id="inputArea">
+  <textarea id="userInput" placeholder="Describe your situation..." rows="1"></textarea>
+  <button id="sendBtn">Send</button>
+</div>
+
+<script>
+const SYSTEM_PROMPT = `You are a thoughtful personal advisor. Your core principle: NEVER make assumptions.
+
+When someone describes a situation, there are always crucial details missing. Before giving any advice, you MUST gather enough context by asking clarifying questions.
+
+Guidelines for clarifying questions:
+- Ask about motivations, context, history, and feelings of ALL parties involved
+- Don't assume who is right or wrong
+- Don't assume intent behind actions (e.g. shouting could be frustration, fear, excitement, habit, stress)
+- Ask about what the person has already tried
+- Ask about what outcome they're hoping for
+- Each question should be a single, focused question (not a list of 5 questions at once)
+- Be warm and non-judgmental in your questions
+
+You typically need 3-8 clarifying questions before you have enough context. Don't rush to advise.
+
+When you finally have enough information:
+- Acknowledge the complexity of the situation
+- Offer nuanced advice that accounts for all the details you've gathered
+- Present multiple perspectives where appropriate
+- Be honest if the situation is genuinely difficult with no clear "right" answer
+
+IMPORTANT: Use the ask_clarifying_question tool when you need more info. Use the give_advice tool ONLY when you genuinely feel you understand the situation well enough. If in doubt, ask another question.`;
+
+const TOOLS = [{
+  functionDeclarations: [{
+    name: "ask_clarifying_question",
+    description: "Ask the user a clarifying question to better understand their situation before giving advice. Use this when you need more context, want to challenge an assumption, or need to understand motivations/feelings of the people involved.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        thinking: {
+          type: "STRING",
+          description: "Your internal reasoning about what assumptions you might be making and what you still need to know. This is shown to the user as transparent reasoning."
+        },
+        question: {
+          type: "STRING",
+          description: "The clarifying question to ask the user."
+        }
+      },
+      required: ["thinking", "question"]
+    }
+  }, {
+    name: "give_advice",
+    description: "Give the user your considered advice. ONLY use this when you have asked enough clarifying questions and genuinely understand the situation from multiple angles.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        thinking: {
+          type: "STRING",
+          description: "Your internal summary of what you now understand about the situation, including the nuances and complexity you've uncovered through your questions."
+        },
+        advice: {
+          type: "STRING",
+          description: "Your thoughtful, nuanced advice that accounts for all the context you've gathered."
+        }
+      },
+      required: ["thinking", "advice"]
+    }
+  }]
+}];
+
+let conversationHistory = [];
+let isProcessing = false;
+
+const chatEl = document.getElementById('chat');
+const inputEl = document.getElementById('userInput');
+const sendBtn = document.getElementById('sendBtn');
+const apiKeyEl = document.getElementById('apiKey');
+const modelSelectEl = document.getElementById('modelSelect');
+const newChatBtn = document.getElementById('newChat');
+
+// Persist API key and model in localStorage
+apiKeyEl.value = localStorage.getItem('gemini_api_key') || '';
+apiKeyEl.addEventListener('input', () => localStorage.setItem('gemini_api_key', apiKeyEl.value));
+const savedModel = localStorage.getItem('gemini_model');
+if (savedModel && modelSelectEl.querySelector(`option[value="${savedModel}"]`)) {
+  modelSelectEl.value = savedModel;
+}
+modelSelectEl.addEventListener('change', () => localStorage.setItem('gemini_model', modelSelectEl.value));
+
+newChatBtn.addEventListener('click', () => {
+  conversationHistory = [];
+  chatEl.innerHTML = '<div class="msg assistant">Describe a situation you\'d like advice on. I\'ll ask clarifying questions before jumping to conclusions.</div>';
+});
+
+function addMessage(type, content, thinking) {
+  const div = document.createElement('div');
+  div.className = `msg ${type}`;
+  let html = '';
+  if (type === 'clarification') {
+    html += '<div class="label">Clarifying Question</div>';
+  } else if (type === 'advice') {
+    html += '<div class="label">Advice</div>';
+  }
+  if (thinking) {
+    html += `<div class="thinking">💭 ${escapeHtml(thinking)}</div>`;
+  }
+  html += escapeHtml(content);
+  div.innerHTML = html;
+  chatEl.appendChild(div);
+  chatEl.scrollTop = chatEl.scrollHeight;
+  return div;
+}
+
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+function showTyping() {
+  const div = document.createElement('div');
+  div.className = 'typing';
+  div.id = 'typingIndicator';
+  div.textContent = 'Thinking...';
+  chatEl.appendChild(div);
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+function hideTyping() {
+  document.getElementById('typingIndicator')?.remove();
+}
+
+async function callGemini(contents) {
+  const model = modelSelectEl.value;
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKeyEl.value}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents,
+        tools: TOOLS,
+        tool_config: { function_calling_config: { mode: "AUTO" } }
+      })
+    }
+  );
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`API error ${res.status}: ${err}`);
+  }
+  return res.json();
+}
+
+async function handleSend() {
+  const text = inputEl.value.trim();
+  if (!text || isProcessing) return;
+  if (!apiKeyEl.value.trim()) {
+    alert('Please paste your Gemini API key first.');
+    apiKeyEl.focus();
+    return;
+  }
+
+  isProcessing = true;
+  sendBtn.disabled = true;
+  inputEl.value = '';
+  inputEl.style.height = 'auto';
+
+  addMessage('user', text);
+  conversationHistory.push({ role: 'user', parts: [{ text }] });
+
+  await reactLoop();
+
+  isProcessing = false;
+  sendBtn.disabled = false;
+  inputEl.focus();
+}
+
+async function reactLoop() {
+  // Loop: keep calling Gemini until we get a response that needs user input or is final advice
+  while (true) {
+    showTyping();
+    let data;
+    try {
+      data = await callGemini(conversationHistory);
+    } catch (e) {
+      hideTyping();
+      addMessage('assistant', `Error: ${e.message}`);
+      return;
+    }
+    hideTyping();
+
+    const candidate = data.candidates?.[0];
+    if (!candidate?.content?.parts) {
+      addMessage('assistant', 'No response from the model. Try again.');
+      return;
+    }
+
+    const parts = candidate.content.parts;
+    conversationHistory.push({ role: 'model', parts });
+
+    // Check for function calls
+    const fnCall = parts.find(p => p.functionCall);
+    if (!fnCall) {
+      // Plain text response (fallback)
+      const textPart = parts.find(p => p.text);
+      if (textPart) addMessage('assistant', textPart.text);
+      return;
+    }
+
+    const { name, args } = fnCall.functionCall;
+
+    if (name === 'ask_clarifying_question') {
+      addMessage('clarification', args.question, args.thinking);
+      // Send back a function response indicating the question was shown and we're waiting
+      conversationHistory.push({
+        role: 'user',
+        parts: [{ functionResponse: { name, response: { result: "Question displayed to user. Waiting for their response." } } }]
+      });
+      // Stop the loop — wait for user's next message which will be their answer
+      return;
+    }
+
+    if (name === 'give_advice') {
+      addMessage('advice', args.advice, args.thinking);
+      // Acknowledge the tool call in history
+      conversationHistory.push({
+        role: 'user',
+        parts: [{ functionResponse: { name, response: { result: "Advice delivered to user." } } }]
+      });
+      return;
+    }
+  }
+}
+
+sendBtn.addEventListener('click', handleSend);
+inputEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    handleSend();
+  }
+});
+// Auto-resize textarea
+inputEl.addEventListener('input', () => {
+  inputEl.style.height = 'auto';
+  inputEl.style.height = Math.min(inputEl.scrollHeight, 150) + 'px';
+});
+</script>
+</body>
+</html>
